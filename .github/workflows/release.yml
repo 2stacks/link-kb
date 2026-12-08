@@ -1,5 +1,7 @@
 # Builds the image and runs the test suite inside it.
 # Pull requests and pushes to main: build + test only (nothing is pushed).
+# Pull requests then compare the image's CVEs with the newest release
+# (:latest) using Trivy (.github/scripts/cve_diff.py), kept as one PR comment.
 # Tag vX.Y.Z: also checks the tag matches .version, pushes the tested image as
 # ghcr.io/2stacks/link-kb:vX.Y.Z and :latest, and signs the digest with cosign
 # (keyless, GitHub OIDC). The release process is in AGENTS.md.
@@ -20,6 +22,10 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/2stacks/link-kb
+  # Renovate keeps both lines current (customManagers in renovate.json).
+  TRIVY_VERSION: v0.77.0
+  TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+  TRIVY_NO_PROGRESS: "true"
 
 jobs:
   build:
@@ -29,6 +35,7 @@ jobs:
       contents: read
       packages: write   # push to GHCR (tags only)
       id-token: write   # cosign keyless signing (tags only)
+      pull-requests: write   # the Trivy comment (PRs only)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,6 +92,45 @@ jobs:
         env:
           VERSION: ${{ steps.v.outputs.version }}
         run: docker run --rm --entrypoint python "${IMAGE}:v${VERSION}" -m pytest /app/tests -v
+
+      - name: Install Trivy (pinned version and sha256)
+        if: github.event_name == 'pull_request'
+        run: |
+          v="${TRIVY_VERSION#v}"
+          curl -sSfL -o "$RUNNER_TEMP/trivy.tgz" \
+            "https://github.com/aquasecurity/trivy/releases/download/${TRIVY_VERSION}/trivy_${v}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  $RUNNER_TEMP/trivy.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/trivy-bin"
+          tar -xzf "$RUNNER_TEMP/trivy.tgz" -C "$RUNNER_TEMP/trivy-bin" trivy
+          echo "$RUNNER_TEMP/trivy-bin" >> "$GITHUB_PATH"
+
+      # Old: the newest release from the registry (:latest), not the local
+      # :latest tag this build added. New: the image this PR built.
+      - name: Trivy, newest release against this build
+        if: github.event_name == 'pull_request'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          trivy image --download-db-only
+          python3 .github/scripts/cve_diff.py "${IMAGE}:latest" "${IMAGE}:v${VERSION}" "$RUNNER_TEMP/cve"
+          cat "$RUNNER_TEMP/cve/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # Update this workflow's earlier comment, or add one. A PR from a fork
+      # gets a read-only token: its report stays in the job summary.
+      - name: Post or update the Trivy comment
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          body="$RUNNER_TEMP/cve/comment.md"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- image-cve-diff -->"))) | .id' | head -n1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$body" --jq .html_url
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$body" --jq .html_url
+          fi
 
       - name: Log in to GHCR
         if: steps.v.outputs.release == 'true'

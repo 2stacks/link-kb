@@ -26,7 +26,9 @@ Release = a version bump. In this order:
    ruleset ("Release tags", since 2026-11-15): disable it in Settings →
    Rules → Rulesets for the fix, then enable it again.
 6. Pull requests and pushes to `main` run the same build and tests without
-   pushing, so a red check on a PR means the release would fail too.
+   pushing, so a red check on a PR means the release would fail too. A pull
+   request also gets a Trivy comment: the CRITICAL and HIGH CVEs its image
+   fixes or adds compared with the newest release (`:latest`).
 7. Docs-only change: **no version bump, no tag** — commit and push the doc
    edit as-is (it rides along in the next release's history). If the docs
    change is substantial enough to warrant its own bump, propose that in a
