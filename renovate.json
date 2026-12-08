@@ -40,5 +40,19 @@
         "**Major version:** read the upgrade guide and every breaking change before merging; tests and the image build must pass. Don't want it? Close the PR: Renovate skips this major until a newer one appears."
       ]
     }
+  ],
+  "customManagers": [
+    {
+      "description": "Trivy in .github/workflows/release.yml (Renovate updates TRIVY_SHA256 with the version, from the release's checksums file)",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/release\\.yml$/"
+      ],
+      "matchStrings": [
+        "TRIVY_VERSION: (?<currentValue>v\\d+\\.\\d+\\.\\d+)\\n\\s*TRIVY_SHA256: (?<currentDigest>[0-9a-f]{64})"
+      ],
+      "depNameTemplate": "aquasecurity/trivy",
+      "datasourceTemplate": "github-release-attachments"
+    }
   ]
 }
