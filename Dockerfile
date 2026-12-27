@@ -1,5 +1,5 @@
 # Base pinned to version + digest; Renovate proposes patch and digest updates.
-FROM python:3.12.16-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
+FROM python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 # System deps for ChromaDB sqlite-vec backend
 RUN apt-get update && \
